@@ -155,6 +155,7 @@
           if (e.data === YT.PlayerState.PLAYING) {
             clearPlaybackTimeout();
             document.getElementById('placeholder').style.display = 'none';
+            djOnPlaying();
           }
           if (e.data === YT.PlayerState.ENDED) {
             pickRandom();
@@ -289,6 +290,7 @@
       btn.classList.remove('active');
       sel.classList.remove('visible');
       clearDJTimer();
+      djStopFade();
       // Lautstärke zurücksetzen falls gerade ausgeblendet wird
       if (ytPlayer && ytPlayer.setVolume) ytPlayer.setVolume(100);
     }
@@ -306,32 +308,63 @@
     if (djTimer) { clearTimeout(djTimer); djTimer = null; }
   }
 
-  async function djFadeAndNext() {
-    if (!ytPlayer || !ytPlayer.setVolume) { pickRandom(); startDJTimer(); return; }
-    // Sanft ausblenden über 3 Sekunden
-    let vol = 100;
-    const fadeOut = setInterval(() => {
-      vol = Math.max(0, vol - 5);
-      ytPlayer.setVolume(vol);
-      if (vol <= 0) {
-        clearInterval(fadeOut);
-        // Nächstes Video laden
-        pickRandom();
-        // Einblenden nach kurzem Delay
-        setTimeout(() => {
-          let v2 = 0;
-          const fadeIn = setInterval(() => {
-            v2 = Math.min(100, v2 + 5);
-            if (ytPlayer && ytPlayer.setVolume) ytPlayer.setVolume(v2);
-            if (v2 >= 100) {
-              clearInterval(fadeIn);
-              if (djActive) startDJTimer(); // Timer für nächstes Stück neu starten
-            }
-          }, 80);
-        }, 1500);
-      }
-    }, 120);
+  // Sanftes Aus- und Einblenden (nur am PC wirksam – iOS erlaubt Webseiten keine Lautstärkeregelung)
+  const DJ_FADE_OUT_MS = 6000;   // Dauer Ausblenden
+  const DJ_FADE_IN_MS  = 5000;   // Dauer Einblenden
+  let djFadeInterval = null;     // laufende Blende
+  let djAwaitFadeIn = false;     // true = neuer Titel geladen, Einblenden startet sobald er spielt
+  let djFadeInSafety = null;     // Notbremse, falls der neue Titel nie startet
+
+  function djStopFade() {
+    if (djFadeInterval) { clearInterval(djFadeInterval); djFadeInterval = null; }
+    if (djFadeInSafety) { clearTimeout(djFadeInSafety); djFadeInSafety = null; }
+    djAwaitFadeIn = false;
   }
+
+  // Lautstärke von 'from' nach 'to' über 'ms' Millisekunden, mit weicher Kurve
+  function djFade(from, to, ms, done) {
+    if (djFadeInterval) clearInterval(djFadeInterval);
+    const t0 = Date.now();
+    djFadeInterval = setInterval(() => {
+      const p = Math.min(1, (Date.now() - t0) / ms);
+      const eased = 0.5 - 0.5 * Math.cos(Math.PI * p);   // langsam anfangen, langsam enden
+      const vol = Math.round(from + (to - from) * eased);
+      if (ytPlayer && ytPlayer.setVolume) ytPlayer.setVolume(vol);
+      if (p >= 1) {
+        clearInterval(djFadeInterval); djFadeInterval = null;
+        if (done) done();
+      }
+    }, 50);
+  }
+
+  function djFadeAndNext() {
+    if (!ytPlayer || !ytPlayer.setVolume) { pickRandom(); startDJTimer(); return; }
+    djStopFade();
+    const startVol = (ytPlayer.getVolume && ytPlayer.getVolume()) || 100;
+    djFade(startVol, 0, DJ_FADE_OUT_MS, () => {
+      if (!djActive) { ytPlayer.setVolume(100); return; }
+      // Neuen Titel stumm laden; Einblenden erst, wenn er wirklich spielt (siehe onStateChange)
+      djAwaitFadeIn = true;
+      pickRandom();
+      // Notbremse: spielt nach 20 s noch nichts, Lautstärke zurück und Timer neu starten
+      djFadeInSafety = setTimeout(() => {
+        if (djAwaitFadeIn) {
+          djAwaitFadeIn = false;
+          if (ytPlayer && ytPlayer.setVolume) ytPlayer.setVolume(100);
+          if (djActive) startDJTimer();
+        }
+      }, 20000);
+    });
+  }
+
+  // Wird aus onStateChange aufgerufen, sobald ein Titel spielt
+  function djOnPlaying() {
+    if (!djAwaitFadeIn) return;
+    djAwaitFadeIn = false;
+    if (djFadeInSafety) { clearTimeout(djFadeInSafety); djFadeInSafety = null; }
+    djFade(0, 100, DJ_FADE_IN_MS, () => { if (djActive) startDJTimer(); });
+  }
+
 
   function toggleBestOf() {
     bestOfMode = !bestOfMode;
