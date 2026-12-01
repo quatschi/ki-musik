@@ -296,7 +296,7 @@
 
   function startDJTimer() {
     clearDJTimer();
-    const minutes = parseInt(document.getElementById('dj-time-select').value) || 10;
+    const minutes = parseInt(document.getElementById('dj-time-select').value) || 5;
     djTimer = setTimeout(() => {
       if (djActive) djFadeAndNext();
     }, minutes * 60 * 1000);
@@ -914,13 +914,15 @@
     const djsel = document.createElement('select');
     djsel.className = 'dj-time-select';
     djsel.id = 'dj-time-select';
-    [5, 10, 15, 20].forEach(min => {
+    [2, 5, 10, 15, 20].forEach(min => {
       const opt = document.createElement('option');
       opt.value = min;
       opt.textContent = min + ' Min';
       djsel.appendChild(opt);
     });
-    djsel.value = 10; // Standard: 10 Minuten
+    djsel.value = 5; // Standard: 5 Minuten
+    // Neue Zeitwahl bei laufendem DJ sofort übernehmen
+    djsel.onchange = () => { if (djActive) startDJTimer(); };
     fdiv.appendChild(djsel);
 
     if (kanalParam) {
